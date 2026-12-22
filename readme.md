@@ -3,6 +3,8 @@
 A desktop voice assistant built with Python, PyQt6, and Google Gemini. This guide
 covers installing and running the project on a new Windows, macOS, or Linux PC.
 
+Created by **Sajal Srivastava**.
+
 ## What you need
 
 - Windows, macOS, or Linux.

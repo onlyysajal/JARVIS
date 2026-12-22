@@ -447,11 +447,10 @@ TOOL_DECLARATIONS = [
     {
         "name": "save_memory",
         "description": (
-            "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
+            "Save a personal fact to local long-term memory ONLY when the user explicitly "
+            "asks you to remember, save, or learn it. Do not infer permission from a "
+            "personal detail or save from ordinary conversation. "
+            "Do NOT announce that you are saving — just call it silently after the explicit request. "
             "Values must be in English regardless of the conversation language."
         ),
         "parameters": {

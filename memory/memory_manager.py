@@ -1,9 +1,10 @@
 import json
-import re
 from datetime import datetime
 from threading import Lock
 from pathlib import Path
 import sys
+
+from core.local_nlp import bm25_scores, phrase_similarity, tokenize
 
 
 def get_base_dir() -> Path:
@@ -326,36 +327,14 @@ def format_memory_for_prompt(memory: dict | None) -> str:
 
 # ── Recall ────────────────────────────────────────────────────────────────────
 
-def _score(query_words: list[str], cat: str, key: str, value: str) -> int:
-    """Cheap lexical relevance. No embeddings, no network, no model call - this
-    runs in well under a millisecond, which is the entire point: recall must
-    cost one model round trip, never two."""
-    hay_key = _pretty(key).lower()
-    hay_val = value.lower()
-    score   = 0
-    for w in query_words:
-        if not w:
-            continue
-        if w == hay_key:
-            score += 10
-        elif w in hay_key:
-            score += 6
-        if w in hay_val:
-            score += 3
-        if w in cat:
-            score += 1
-    return score
-
-
 def search_memory(query: str, limit: int = 8) -> str:
     """Find stored facts matching `query`. Backs the recall_memory tool.
 
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
     memory = load_memory()
-    words  = [w for w in re.split(r"[^\w]+", (query or "").lower()) if len(w) > 1]
-
-    rows: list[tuple[int, str, str, str]] = []
+    words = tokenize(query)
+    entries: list[tuple[str, str, str, list[str]]] = []
     for cat, items in memory.items():
         if not isinstance(items, dict):
             continue                     # skip 'sessions', which is a list
@@ -363,9 +342,18 @@ def search_memory(query: str, limit: int = 8) -> str:
             val = _entry_value(entry)
             if not val:
                 continue
-            s = _score(words, cat, key, val) if words else 1
-            if s > 0:
-                rows.append((s, cat, key, val))
+            searchable = f"{cat} {_pretty(key)} {val}"
+            entries.append((cat, key, val, tokenize(searchable)))
+
+    scores = bm25_scores(words, [entry[3] for entry in entries])
+    rows: list[tuple[float, str, str, str]] = []
+    for (cat, key, val, _tokens), score in zip(entries, scores):
+        if words:
+            score += 2.0 * phrase_similarity(query, f"{_pretty(key)} {cat}")
+        else:
+            score = 1.0
+        if score > 0:
+            rows.append((score, cat, key, val))
 
     if not rows:
         return (f"Nothing stored about '{query}'." if query

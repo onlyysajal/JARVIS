@@ -256,29 +256,38 @@ def _clear_field() -> str:
     return "Field cleared"
 
 def _focus_window(title: str) -> str:
+    title = str(title or "").strip()
+    if not title:
+        return "A window title is required."
+
     os_name = _get_os()
 
     if os_name == "windows":
         try:
-            script = f'(New-Object -ComObject WScript.Shell).AppActivate("{title}")'
-            subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True, timeout=5, **_WIN_HIDE,
-            )
+            import pygetwindow
+
+            windows = pygetwindow.getWindowsWithTitle(title)
+            if not windows:
+                return f"No window title matched '{title}'."
+            windows[0].activate()
             time.sleep(0.3)
-            return f"Focused window: {title}"
+            return f"Focused window: {windows[0].title}"
         except Exception as e:
             return f"focus_window (Windows) failed: {e}"
 
     if os_name == "mac":
-        script = (
-            f'tell application "System Events" to '
-            f'set frontmost of (first process whose name contains "{title}") to true'
-        )
         try:
             subprocess.run(
-                ["osascript", "-e", script],
-                capture_output=True, timeout=5,
+                [
+                    "osascript", "-e",
+                    "on run argv\n"
+                    "set targetName to item 1 of argv\n"
+                    "tell application \"System Events\" to set frontmost of "
+                    "(first process whose name contains targetName) to true\n"
+                    "end run",
+                    title,
+                ],
+                capture_output=True, text=True, timeout=5, check=True,
             )
             time.sleep(0.3)
             return f"Focused window: {title}"
@@ -301,14 +310,186 @@ def _focus_window(title: str) -> str:
                 ["xdotool", "search", "--name", title, "windowactivate"],
                 capture_output=True, timeout=5,
             )
-            time.sleep(0.3)
-            return f"Focused window: {title}"
+            if result.returncode == 0:
+                time.sleep(0.3)
+                return f"Focused window: {title}"
+            return f"No window title matched '{title}'."
         except FileNotFoundError:
             return "focus_window (Linux) requires wmctrl or xdotool"
         except Exception as e:
             return f"focus_window (Linux) failed: {e}"
 
     return f"focus_window: unknown OS '{os_name}'"
+
+
+def _list_windows() -> str:
+    try:
+        import pygetwindow
+
+        titles = sorted({title.strip() for title in pygetwindow.getAllTitles() if title.strip()})
+        if titles:
+            return "Open windows:\n" + "\n".join(f"- {title}" for title in titles[:60])
+    except Exception as e:
+        if platform.system() != "Linux":
+            return f"Could not enumerate windows: {e}"
+
+    if platform.system() == "Linux":
+        try:
+            result = subprocess.run(
+                ["wmctrl", "-l"], capture_output=True, text=True, timeout=5, check=True,
+            )
+            titles = [line.split(None, 3)[-1] for line in result.stdout.splitlines() if line.strip()]
+            if titles:
+                return "Open windows:\n" + "\n".join(f"- {title}" for title in titles[:60])
+            return "No titled windows are open."
+        except FileNotFoundError:
+            try:
+                listing = subprocess.run(
+                    ["xdotool", "search", "--onlyvisible", "--name", "."],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                window_ids = listing.stdout.splitlines()
+                titles = []
+                for window_id in window_ids[:60]:
+                    result = subprocess.run(
+                        ["xdotool", "getwindowname", window_id],
+                        capture_output=True, text=True, timeout=3, check=False,
+                    )
+                    title = result.stdout.strip()
+                    if result.returncode == 0 and title:
+                        titles.append(title)
+                return ("Open windows:\n" + "\n".join(f"- {title}" for title in titles)
+                        if titles else "No titled windows are open.")
+            except FileNotFoundError:
+                return "Window listing on Linux requires pygetwindow, wmctrl, or xdotool."
+            except Exception as e:
+                return f"Could not enumerate windows with xdotool: {e}"
+        except subprocess.CalledProcessError as e:
+            return f"Could not enumerate windows: {e.stderr.strip() or e}"
+        except Exception as e:
+            return f"Could not enumerate windows: {e}"
+
+    if platform.system() == "Darwin":
+        script = (
+            "tell application \"System Events\"\n"
+            "set windowNames to {}\n"
+            "repeat with proc in (every process whose background only is false)\n"
+            "try\n"
+            "repeat with win in windows of proc\n"
+            "set end of windowNames to ((name of proc as text) & \" — \" & (name of win as text))\n"
+            "end repeat\n"
+            "end try\n"
+            "end repeat\n"
+            "end tell\n"
+            "set AppleScript's text item delimiters to linefeed\n"
+            "return windowNames as text"
+        )
+        try:
+            result = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True, text=True, timeout=8, check=True,
+            )
+            titles = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+            return ("Open windows:\n" + "\n".join(f"- {title}" for title in titles[:60])
+                    if titles else "No titled windows are open.")
+        except Exception as e:
+            return f"Could not enumerate windows on macOS: {e}"
+
+    return "No titled windows found, or this window manager does not expose them."
+
+
+def _window_controls(title: str) -> str:
+    title = str(title or "").strip()
+    if not title:
+        return "A window title is required."
+    if platform.system() != "Windows":
+        return "UI Automation control inspection is currently supported on Windows only."
+
+    try:
+        from pywinauto import Desktop
+
+        matches = Desktop(backend="uia").windows(title_re=f".*{re.escape(title)}.*")
+        if not matches:
+            return f"No window title matched '{title}'."
+        window = matches[0]
+        controls = []
+        for control in window.descendants():
+            info = control.element_info
+            name = (info.name or "").strip()
+            kind = (info.control_type or "").strip()
+            if name or kind:
+                controls.append(f"{kind}: {name or '(unnamed)'}")
+            if len(controls) >= 60:
+                break
+        if not controls:
+            return f"No named UI controls were found in '{window.window_text()}'."
+        return f"Controls in '{window.window_text()}':\n" + "\n".join(f"- {item}" for item in controls)
+    except ImportError:
+        return "Windows UI Automation requires pywinauto. Run: python -m pip install pywinauto"
+    except Exception as e:
+        return f"Could not inspect controls in '{title}': {e}"
+
+
+def _click_window_control(title: str, control_name: str) -> str:
+    title = str(title or "").strip()
+    control_name = str(control_name or "").strip()
+    if not title or not control_name:
+        return "Both a window title and a control name are required."
+    if platform.system() != "Windows":
+        return "UI Automation control clicking is currently supported on Windows only."
+
+    clickable_types = {"Button", "CheckBox", "RadioButton", "TabItem", "MenuItem", "Hyperlink"}
+    try:
+        from pywinauto import Desktop
+
+        matches = Desktop(backend="uia").windows(title_re=f".*{re.escape(title)}.*")
+        if not matches:
+            return f"No window title matched '{title}'."
+        window = matches[0]
+        candidates = [
+            item for item in window.descendants()
+            if item.element_info.control_type in clickable_types
+            and item.element_info.name
+        ]
+        exact = [item for item in candidates if item.element_info.name.casefold() == control_name.casefold()]
+        found = exact or [
+            item for item in candidates
+            if control_name.casefold() in item.element_info.name.casefold()
+        ]
+        if not found:
+            return f"No clickable control named '{control_name}' was found in '{window.window_text()}'."
+        selected = found[0]
+        selected_name = selected.element_info.name
+        selected_type = selected.element_info.control_type
+        message = f"Clicked {selected_type} '{selected_name}' in '{window.window_text()}'."
+        if re.search(r"\b(install|uninstall|delete|remove|allow|accept|agree|purchase|buy)\b",
+                     selected_name, re.IGNORECASE):
+            from core import confirm
+
+            pending = confirm.pending_title()
+            if pending:
+                return f"Confirmation already pending for: {pending}. Complete or cancel it first."
+            return confirm.request(
+                key="window-control",
+                title=f"Confirm '{selected_name}'",
+                detail=f"Click {selected_type} '{selected_name}' in window '{window.window_text()}'.",
+                run=lambda: _confirm_window_control(selected, message),
+            )
+        selected.click_input()
+        return message
+    except ImportError:
+        return "Windows UI Automation requires pywinauto. Run: python -m pip install pywinauto"
+    except Exception as e:
+        return f"Could not click '{control_name}' in '{title}': {e}"
+
+
+def _confirm_window_control(control, message: str) -> str:
+    try:
+        control.click_input()
+        return message
+    except Exception as e:
+        return f"Could not click the confirmed control: {e}"
+
 
 def _screen_find(description: str) -> tuple[int, int] | None:
     api_key = _get_api_key()
@@ -398,6 +579,9 @@ def computer_control(
       wait          — sleep N seconds
       clear_field   — select-all + delete
       focus_window  — bring window to foreground
+      list_windows  — list titled open windows
+      window_controls — inspect controls in a Windows installer/dialog
+      click_window_control — click a named button or other clickable control
       screen_find   — AI element finder (returns x,y)
       screen_click  — AI element finder + click
       random_data   — generate fake form data
@@ -491,6 +675,18 @@ def computer_control(
         if action == "focus_window":
             return _focus_window(params.get("title", ""))
 
+        if action == "list_windows":
+            return _list_windows()
+
+        if action == "window_controls":
+            return _window_controls(params.get("title", ""))
+
+        if action == "click_window_control":
+            return _click_window_control(
+                params.get("title", ""),
+                params.get("control_name", ""),
+            )
+
         if action == "random_data":
             dt     = params.get("type", "name")
             result = _random_data(dt)
@@ -516,13 +712,13 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Direct computer control: type, click, hotkeys, scroll, move mouse, screenshots, find elements on screen.",
+    "description": "Control the desktop and manage application windows. Can list/focus windows, inspect Windows installer/dialog controls, and click named buttons or controls.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | screen_find | screen_click | random_data | user_data"
+                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | list_windows | window_controls | click_window_control | screen_find | screen_click | random_data | user_data"
             },
             "text": {
                 "type": "STRING",
@@ -558,7 +754,11 @@ TOOL = {
             },
             "title": {
                 "type": "STRING",
-                "description": "Window title for focus_window"
+                "description": "Window title fragment for focus_window, window_controls, or click_window_control"
+            },
+            "control_name": {
+                "type": "STRING",
+                "description": "Visible name of a clickable Windows UI control, such as a button label"
             },
             "description": {
                 "type": "STRING",

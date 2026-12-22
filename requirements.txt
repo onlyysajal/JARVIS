@@ -74,6 +74,9 @@ paho-mqtt                    # printer_control plugin — MQTT printers
 pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 py7zr>=0.21,<1               # file_processor — 7z archive listing/extraction
 rarfile>=4,<5                 # file_processor — RAR archive listing/extraction
+striprtf>=0.0.26,<1           # file_processor — legacy RTF documents
+EbookLib>=0.18,<1             # file_processor — EPUB documents
+pytesseract>=0.3.10,<1        # screen OCR fallback
 
 # ── Optional: heavy extras, install only if you want the feature ──────────────
 # Left out on purpose — together they are several hundred megabytes, which is a

@@ -158,6 +158,28 @@ Use the same Python environment that you used to run `setup.py`.
   patterns. It reads source statically without executing or uploading it;
   pattern checks are hints, not proof of correctness.
 
+## Storage and resilience upgrades
+
+- Long-term memory is stored in both `memory/long_term.json` for compatibility
+  and `memory/memory.sqlite3` for indexed SQLite retrieval. The JSON store is
+  migrated once on startup; session summaries and remembered facts are written
+  to both stores.
+- Conversation context is bounded, retains a dynamic summary, and keeps recent
+  turns available for multi-turn state. API calls use bounded retries and
+  explicit timeout handling where supported.
+- Screen actions include optional Tesseract OCR, UI Automation control
+  discovery on Windows, and post-action pixel-change visual verification.
+- JARVIS includes a prioritized in-process task queue and an independent-process
+  launcher for running the desktop assistant outside VS Code or other hosting
+  applications.
+- The file processor now recognizes RTF, EPUB, EML, MOBI/AZW, MOBI/AZW3-class
+  metadata, and existing legacy text formats. Legacy parsing is package-based
+  and clearly reports missing optional parsers.
+- Cultural-context hints are deliberately conservative and avoid stereotypes;
+  regional information is treated as a hint only and should be verified.
+- Third-party integration helpers can open or inspect browsers, Firefox,
+  VS Code, and terminals. Unsupported arbitrary shell commands are not exposed.
+
 The assistant still uses Gemini for its normal conversational responses, so
 conversation context needed to answer a request is sent to Google's Gemini API.
 The new architecture checks, design-file summaries, local memory ranking, and

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from core.local_nlp import bm25_scores, phrase_similarity, tokenize
+from memory.sqlite_store import SQLiteMemoryStore
 
 
 def get_base_dir() -> Path:
@@ -15,6 +16,8 @@ def get_base_dir() -> Path:
 
 BASE_DIR         = get_base_dir()
 MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
+SQLITE_PATH      = BASE_DIR / "memory" / "memory.sqlite3"
+_sqlite_store = SQLiteMemoryStore(SQLITE_PATH, MEMORY_PATH)
 _lock            = Lock()
 MAX_VALUE_LENGTH = 380
 
@@ -126,6 +129,15 @@ def save_memory(memory: dict) -> None:
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+    # Mirror structured entries into SQLite while keeping the JSON file
+    # backward-compatible with older releases and portable backups.
+    for category, items in memory.items():
+        if category == "sessions" or not isinstance(items, dict):
+            continue
+        for key, entry in items.items():
+            value = entry.get("value") if isinstance(entry, dict) else str(entry or "")
+            if str(value or "").strip():
+                _sqlite_store.upsert(category, key, str(value).strip())
 
 
 def _truncate_value(val: str) -> str:
@@ -333,6 +345,15 @@ def search_memory(query: str, limit: int = 8) -> str:
     An empty query is treated as "show me everything you know", capped - the
     model asks that when the user says "what do you remember about me?"."""
     memory = load_memory()
+    sqlite_rows = _sqlite_store.search(query, limit=limit)
+    if sqlite_rows:
+        lines = [
+            f"{row['category']}/{_pretty(row['key'])}: {row['value']}"
+            for row in sqlite_rows
+        ]
+        head = f"Stored facts matching '{query}':" if query else "Everything currently stored:"
+        return head + "\n" + "\n".join(lines)
+
     words = tokenize(query)
     entries: list[tuple[str, str, str, list[str]]] = []
     for cat, items in memory.items():
@@ -404,6 +425,7 @@ def forget(key: str, category: str = "notes") -> str:
         del cat[key]
         memory[category] = cat
         save_memory(memory)
+        _sqlite_store.delete(category, key)
         return f"Forgotten: {category}/{key}"
     return f"Not found: {category}/{key}"
 
@@ -439,6 +461,7 @@ def save_session_summary(summary: str, language: str = "") -> None:
             json.dumps(memory, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+    _sqlite_store.save_session(summary, language)
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 

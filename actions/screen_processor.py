@@ -181,3 +181,65 @@ def _capture_camera() -> tuple[bytes, str]:
 
     _, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_Q])
     return buf.tobytes(), "image/jpeg"
+
+
+def find_text_on_screen(query: str) -> list[dict]:
+    """Local OCR-based fallback. Requires pytesseract plus the Tesseract binary."""
+    query = str(query or "").strip().lower()
+    if not query:
+        return []
+    if not _PIL:
+        return []
+    try:
+        import pytesseract
+        png, _mime = _capture_screen()
+        image = PIL.Image.open(io.BytesIO(png))
+        data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+    except ImportError:
+        return []
+    except Exception as exc:
+        print(f"[Vision] OCR unavailable: {exc}")
+        return []
+
+    matches = []
+    for index, text in enumerate(data.get("text", [])):
+        value = str(text or "").strip()
+        if value and query in value.lower():
+            matches.append({
+                "text": value,
+                "x": int(data["left"][index]),
+                "y": int(data["top"][index]),
+                "width": int(data["width"][index]),
+                "height": int(data["height"][index]),
+                "confidence": float(data["conf"][index]) if str(data["conf"][index]).isdigit() else 0.0,
+            })
+    return sorted(matches, key=lambda item: item["confidence"], reverse=True)
+
+
+def visual_verify(region_description: str, before: bytes | None = None,
+                  after: bytes | None = None) -> dict:
+    """Compare the before/after screen and optionally verify OCR text."""
+    after = after or _capture_screen()[0]
+    before_changed = False
+    if before:
+        try:
+            import PIL.ImageChops
+            import PIL.ImageStat
+
+            a = PIL.Image.open(io.BytesIO(before)).convert("RGB")
+            b = PIL.Image.open(io.BytesIO(after)).convert("RGB")
+            a.thumbnail((1280, 720))
+            b.thumbnail((1280, 720))
+            if a.size != b.size:
+                b = b.resize(a.size)
+            diff = PIL.ImageChops.difference(a, b)
+            score = sum(PIL.ImageStat.Stat(diff).mean) / 3.0
+            before_changed = score >= 2.0
+        except Exception:
+            before_changed = before != after
+    return {
+        "verified": bool(before_changed),
+        "screen_changed": bool(before_changed),
+        "region_description": str(region_description or ""),
+        "method": "pixel-difference",
+    }

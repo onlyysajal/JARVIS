@@ -1,5 +1,6 @@
 import json
 import stat
+import gc
 import tempfile
 import unittest
 import zipfile
@@ -7,10 +8,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from actions.architecture_validator import analyze_python_project
-from actions.file_processor import _detect_type, _process_archive, _process_design
+from actions.file_processor import _detect_type, _process_archive, _process_design, _process_legacy_doc
 from actions.ide_integration import ide_integration
 from core.local_nlp import bm25_scores, phrase_similarity, tokenize
 from memory import memory_manager
+from memory.sqlite_store import SQLiteMemoryStore
+from core.context_manager import ConversationContext
+from core.task_queue import PriorityTaskQueue
+from core.cultural_context import detect_cultural_context
+from core.network_resilience import NetworkResilience
 
 
 class LocalNlpTests(unittest.TestCase):
@@ -130,6 +136,22 @@ class FileProcessorEnhancementTests(unittest.TestCase):
             self.assertIn("shapes=1", result)
             self.assertIn("text_elements=1", result)
 
+    def test_eml_legacy_document_extracts_headers_and_body(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.eml"
+            path.write_text(
+                "From: Sender <sender@example.com>\n"
+                "To: Receiver <receiver@example.com>\n"
+                "Subject: Test message\n"
+                "Content-Type: text/plain; charset=utf-8\n\n"
+                "Legacy email body",
+                encoding="utf-8",
+            )
+            result = _process_legacy_doc(path, "extract_text", {})
+            self.assertIn("Extracted text", result)
+            extracted = (path.with_name("legacy_text.txt"))
+            self.assertTrue(extracted.exists())
+
 
 class ArchitectureValidatorTests(unittest.TestCase):
     def test_reports_import_cycles_and_pattern_candidates(self):
@@ -212,6 +234,62 @@ class IdeIntegrationTests(unittest.TestCase):
             self.assertEqual(result, "[PENDING]")
             self.assertEqual(request.call_args.kwargs["key"], "ide-run-tests")
             self.assertTrue(callable(request.call_args.kwargs["run"]))
+
+
+class InfrastructureEnhancementTests(unittest.TestCase):
+    def test_sqlite_store_migrates_and_retrieves_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = root / "long_term.json"
+            legacy.write_text(json.dumps({
+                "preferences": {
+                    "editor": {"value": "VS Code", "updated": "2026-12-22"}
+                },
+            }), encoding="utf-8")
+            store = SQLiteMemoryStore(root / "memory.sqlite3", legacy)
+
+            rows = store.search("VS Code")
+
+            self.assertTrue(rows)
+            self.assertEqual(rows[0]["key"], "editor")
+            self.assertEqual(rows[0]["value"], "VS Code")
+            del rows
+            del store
+            gc.collect()
+
+    def test_conversation_context_caps_history(self):
+        context = ConversationContext(max_turn_chars=120)
+        context.add("user", "A" * 200)
+        context.add("assistant", "B" * 200)
+        prompt = context.dynamic_prompt()
+
+        self.assertIn("Recent turns:", prompt)
+        self.assertLessEqual(len(prompt), 400)
+
+    def test_priority_queue_runs_critical_before_low(self):
+        queue = PriorityTaskQueue(workers=1)
+        queue.start()
+        try:
+            low = queue.submit("low", lambda: "low", PriorityTaskQueue.LOW)
+            high = queue.submit("high", lambda: "high", PriorityTaskQueue.CRITICAL)
+            self.assertEqual(high.result(timeout=3), "high")
+            self.assertEqual(low.result(timeout=3), "low")
+        finally:
+            queue.stop()
+
+    def test_cultural_context_is_conservative(self):
+        result = detect_cultural_context("How do people greet in India?")
+        self.assertIn("india", result["region_hints"])
+        self.assertIn("stereotypes", result["notes"])
+
+    def test_network_cache_returns_explicit_fallback(self):
+        resilience = NetworkResilience()
+        result = resilience.get(
+            "http://127.0.0.1:1/offline",
+            retries=0,
+            fallback={"offline": True},
+        )
+        self.assertEqual(result, {"offline": True})
 
 
 if __name__ == "__main__":

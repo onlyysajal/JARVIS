@@ -663,6 +663,28 @@ def computer_control(
                 return f"Clicked '{desc}' at {coords}"
             return f"Element not found on screen: '{desc}'"
 
+        if action == "ocr_find":
+            try:
+                from actions.screen_processor import find_text_on_screen
+                matches = find_text_on_screen(params.get("description", ""))
+                if not matches:
+                    return "OCR found no matching text."
+                first = matches[0]
+                return (
+                    f"Found '{first['text']}' at ({first['x']},{first['y']}) "
+                    f"with confidence {first['confidence']:.0f}%."
+                )
+            except Exception as exc:
+                return f"OCR screen search failed: {exc}"
+
+        if action == "visual_verify":
+            try:
+                from actions.screen_processor import visual_verify
+                verification = visual_verify(params.get("description", ""))
+                return json.dumps(verification, ensure_ascii=False)
+            except Exception as exc:
+                return f"Visual verification failed: {exc}"
+
         if action == "wait":
             secs = float(params.get("seconds", 1.0))
             secs = min(secs, 30.0)
@@ -718,7 +740,7 @@ TOOL = {
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | list_windows | window_controls | click_window_control | screen_find | screen_click | random_data | user_data"
+                "description": "type | smart_type | click | double_click | right_click | hotkey | press | scroll | move | copy | paste | screenshot | wait | clear_field | focus_window | list_windows | window_controls | click_window_control | screen_find | screen_click | ocr_find | visual_verify | random_data | user_data"
             },
             "text": {
                 "type": "STRING",

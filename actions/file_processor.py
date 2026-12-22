@@ -63,6 +63,7 @@ def _detect_type(path: Path) -> str:
                   "bash", "ps1", "lua", "r", "m", "sql", "yaml", "toml"}
     archive_exts = {"zip", "rar", "tar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "7z"}
     design_exts = {"svg", "dxf", "obj", "stl", "step", "stp", "gltf", "glb", "3mf"}
+    legacy_doc_exts = {"rtf", "epub", "mobi", "azw", "azw3", "eml", "msg"}
 
     if path.name.lower().endswith((".tar.gz", ".tar.bz2", ".tar.xz")): return "archive"
     if ext in image_exts:  return "image"
@@ -71,6 +72,7 @@ def _detect_type(path: Path) -> str:
     if ext in code_exts:   return "code"
     if ext in archive_exts: return "archive"
     if ext in design_exts: return "design"
+    if ext in legacy_doc_exts: return "legacy_doc"
     if ext == "pdf":       return "pdf"
     if ext in ("docx", "doc"): return "docx"
     if ext in ("txt", "md", "rst", "log"): return "text"
@@ -1008,6 +1010,75 @@ def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:
     except Exception as e:
         return f"Archive {action} failed: {e}"
 
+def _process_legacy_doc(path: Path, action: str, params: dict, speak=None) -> str:
+    action = action or "extract_text"
+    ext = path.suffix.lower()
+    text = ""
+    try:
+        if ext == ".rtf":
+            from striprtf.striprtf import rtf_to_text
+            text = rtf_to_text(path.read_text(encoding="cp1252", errors="replace"))
+        elif ext == ".epub":
+            from ebooklib import epub
+            import ebooklib
+
+            book = epub.read_epub(str(path))
+            chapters = []
+            for item in book.get_items():
+                if item.get_type() == ebooklib.ITEM_DOCUMENT:
+                    raw = item.get_content().decode("utf-8", errors="replace")
+                    chapters.append(re.sub(r"<[^>]+>", " ", raw))
+            text = "\n".join(chapters)
+        elif ext == ".eml":
+            import email
+            from email import policy
+
+            with path.open("rb") as stream:
+                message = email.message_from_binary_file(stream, policy=policy.default)
+            headers = [
+                f"From: {message.get('From', '')}",
+                f"To: {message.get('To', '')}",
+                f"Subject: {message.get('Subject', '')}",
+            ]
+            if message.is_multipart():
+                bodies = [
+                    part.get_content()
+                    for part in message.walk()
+                    if part.get_content_type() == "text/plain"
+                    and isinstance(part.get_content(), str)
+                ]
+            else:
+                bodies = [message.get_body(preferencelist=("plain",)).get_content()]
+            text = "\n".join(headers) + "\n\n" + "\n".join(str(body) for body in bodies)
+        else:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                text = ""
+    except ImportError as exc:
+        return f"Legacy document support requires an optional parser package: {exc}"
+    except Exception as exc:
+        return f"Legacy document parsing failed: {exc}"
+
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        return f"No readable text was found in {path.name}."
+    if action in ("extract_text", "read", "text"):
+        out = _output_path(path, "text", ".txt")
+        out.write_text(text[:500_000], encoding="utf-8")
+        return f"Extracted text. Saved: {out.name} ({len(text):,} characters)"
+    if action in ("summarize", "analyze"):
+        model = _gemini_client()
+        response = model.generate_content(
+            f"{'Summarize' if action == 'summarize' else 'Analyze'} this legacy document:\n{text[:30000]}"
+        )
+        return response.text.strip()
+    if action == "info":
+        return f"Legacy document: {path.name} | format={ext[1:].upper()} | characters={len(text):,}"
+    return "Unknown legacy document action. Try: info, extract_text, summarize, analyze"
+
+
 def _process_pptx(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "summarize"
 
@@ -1087,6 +1158,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
         "video":   _process_video,
         "archive": _process_archive,
         "design":  _process_design,
+        "legacy_doc": _process_legacy_doc,
         "pptx":    _process_pptx,
     }
 
@@ -1106,7 +1178,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_processor",
-    "description": "Processes files the user selects. Supports images, documents, code, audio/video, archives (ZIP/TAR/7z/RAR), and design files (SVG/DXF/OBJ/STL/STEP/glTF/3MF). Archive extraction rejects unsafe paths, links, and overwrites. Design summaries are local and do not upload file contents.",
+    "description": "Processes files the user selects. Supports images, modern/legacy documents (RTF/EPUB/EML/MOBI), code, audio/video, archives (ZIP/TAR/7z/RAR), and design files (SVG/DXF/OBJ/STL/STEP/glTF/3MF). Archive extraction rejects unsafe paths, links, and overwrites. Document and design summaries are local unless an explicit Gemini action is requested.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

@@ -1,0 +1,40 @@
+{
+  "rohan": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx",
+    "path": "voices/hi_IN-rohan-medium.onnx",
+    "size": 63221984,
+    "sha256": "e82106e40596a508ee0fabea75cdcd0386cb2a7df87a26e81aef9b08d79eb592"
+  },
+  "config": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json",
+    "path": "voices/hi_IN-rohan-medium.onnx.json",
+    "size": 6357,
+    "sha256": "1432f8a0649ffdd1ef43a78f2289028a5e2a9eecb9e4d3cb0071da26badc90ec"
+  },
+  "english": {
+    "url": "https://huggingface.co/RUXHIR2828/RyomenSukuna/resolve/35a78ec0be3fd790fb9424e070245b84725f98a4/sukuna.zip",
+    "path": "downloads/sukuna-en.zip",
+    "size": 67549171,
+    "sha256": "e14722f8c45c18aa22d2adf9f63702988f4873b75ec9b9a4b5b75e242f6759d3",
+    "members": {
+      "added_IVF80_Flat_nprobe_1_sukuna_v2.index": 9973179,
+      "sukuna.pth": 57575716
+    }
+  },
+  "japanese": {
+    "url": "https://huggingface.co/Kuma6/Sukuna/resolve/10c167ee2f69043e347160517bebabb4bc05399f/Sukuna.zip",
+    "path": "downloads/sukuna-jp.zip",
+    "size": 57009607,
+    "sha256": "39b00f4d2c0c60511106c07fc2fc918eeba7e921531f1fda18990ea0efc9459f",
+    "members": {
+      "Sukuna/added_IVF48_Flat_nprobe_1_Sukuna_v2.index": 5972259,
+      "Sukuna/Sukuna_e600_s2400.pth": 57587165
+    }
+  },
+  "applio": {
+    "url": "https://huggingface.co/IAHispano/Applio/resolve/fa013c74c160d5d9964da9b128b0485f3312a105/Compiled/Windows/ApplioV3.7.2.zip",
+    "path": "downloads/ApplioV3.7.2.zip",
+    "size": 6778074421,
+    "sha256": "a177815f88631b28989836d6a88a6f71a3cb3f7eb6c45eefce757d8ac502c979"
+  }
+}

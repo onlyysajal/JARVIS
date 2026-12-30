@@ -1,0 +1,15 @@
+__pycache__/
+.venv*/
+*.wav
+*.pth
+*.index
+*.onnx
+*.onnx.json
+sukuna/
+voices/
+downloads/
+Applio/
+.env
+.env.local
+*.partial
+*.log

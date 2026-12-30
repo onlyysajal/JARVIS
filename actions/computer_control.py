@@ -23,6 +23,95 @@ try:
 except ImportError:
     _PYAUTOGUI = False
 
+_DPI_INITIALIZED = False
+
+
+def _ensure_dpi_aware() -> None:
+    """Enable Windows per-monitor DPI awareness so screenshot & click coords match 1:1."""
+    global _DPI_INITIALIZED
+    if _DPI_INITIALIZED or platform.system() != "Windows":
+        return
+    _DPI_INITIALIZED = True
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            import ctypes
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def _primary_monitor_rect() -> tuple[int, int, int, int]:
+    """Return (left, top, width, height) of the primary monitor in real OS pixels."""
+    _ensure_dpi_aware()
+    try:
+        import mss
+        with mss.mss() as sct:
+            mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+            return int(mon["left"]), int(mon["top"]), int(mon["width"]), int(mon["height"])
+    except Exception:
+        pass
+    if _PYAUTOGUI:
+        w, h = pyautogui.size()
+        return 0, 0, int(w), int(h)
+    return 0, 0, 1366, 768
+
+
+def _parse_normalized_box_or_point(raw_text: str, mon_left: int, mon_top: int, mon_w: int, mon_h: int) -> tuple[int, int] | None:
+    """Convert Gemini vision normalized [0..1000] box_2d or point output into real OS screen pixels."""
+    text = str(raw_text or "").strip()
+    if not text or "NOT_FOUND" in text.upper():
+        return None
+
+    json_match = re.search(r"\{.*?\}", text, re.DOTALL)
+    if json_match:
+        try:
+            data = json.loads(json_match.group(0))
+            if isinstance(data, dict):
+                box = data.get("box_2d") or data.get("bbox")
+                if isinstance(box, (list, tuple)) and len(box) == 4:
+                    ymin, xmin, ymax, xmax = [float(v) for v in box]
+                    if max(ymin, xmin, ymax, xmax) <= 1000.0 and min(ymin, xmin, ymax, xmax) >= 0.0:
+                        cx = mon_left + int(round(((xmin + xmax) / 2.0) / 1000.0 * mon_w))
+                        cy = mon_top + int(round(((ymin + ymax) / 2.0) / 1000.0 * mon_h))
+                        return _clamp_to_monitor(cx, cy, mon_left, mon_top, mon_w, mon_h)
+                if "x" in data and "y" in data:
+                    vx, vy = float(data["x"]), float(data["y"])
+                    coord_space = str(data.get("space", "normalized")).lower()
+                    if coord_space == "normalized" or (0.0 <= vx <= 1000.0 and 0.0 <= vy <= 1000.0):
+                        cx = mon_left + int(round((vx / 1000.0) * mon_w))
+                        cy = mon_top + int(round((vy / 1000.0) * mon_h))
+                        return _clamp_to_monitor(cx, cy, mon_left, mon_top, mon_w, mon_h)
+                    return _clamp_to_monitor(int(round(vx)), int(round(vy)), mon_left, mon_top, mon_w, mon_h)
+        except Exception:
+            pass
+
+    arr_match = re.search(r"\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]", text)
+    if arr_match:
+        ymin, xmin, ymax, xmax = [float(arr_match.group(i)) for i in range(1, 5)]
+        if max(ymin, xmin, ymax, xmax) <= 1000.0:
+            cx = mon_left + int(round(((xmin + xmax) / 2.0) / 1000.0 * mon_w))
+            cy = mon_top + int(round(((ymin + ymax) / 2.0) / 1000.0 * mon_h))
+            return _clamp_to_monitor(cx, cy, mon_left, mon_top, mon_w, mon_h)
+
+    pair = re.search(r"(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)", text)
+    if pair:
+        vx, vy = float(pair.group(1)), float(pair.group(2))
+        if 0.0 <= vx <= 1000.0 and 0.0 <= vy <= 1000.0:
+            cx = mon_left + int(round((vx / 1000.0) * mon_w))
+            cy = mon_top + int(round((vy / 1000.0) * mon_h))
+            return _clamp_to_monitor(cx, cy, mon_left, mon_top, mon_w, mon_h)
+        return _clamp_to_monitor(int(round(vx)), int(round(vy)), mon_left, mon_top, mon_w, mon_h)
+    return None
+
+
+def _clamp_to_monitor(x: int, y: int, left: int, top: int, width: int, height: int) -> tuple[int, int]:
+    cx = max(left + 1, min(left + width - 2, int(x)))
+    cy = max(top + 1, min(top + height - 2, int(y)))
+    return cx, cy
+
 try:
     import pyperclip
     _PYPERCLIP = True
@@ -180,9 +269,14 @@ def _smart_type(text: str, clear_first: bool = True) -> str:
 
 def _click(x=None, y=None, button: str = "left", clicks: int = 1) -> str:
     _require_pyautogui()
+    _ensure_dpi_aware()
     if x is not None and y is not None:
-        pyautogui.click(x, y, button=button, clicks=clicks)
-        return f"{'Double-c' if clicks == 2 else 'C'}licked ({x}, {y}) [{button}]"
+        left, top, width, height = _primary_monitor_rect()
+        tx, ty = _clamp_to_monitor(int(round(float(x))), int(round(float(y))), left, top, width, height)
+        pyautogui.moveTo(tx, ty, duration=0.08)
+        time.sleep(0.04)
+        pyautogui.click(tx, ty, button=button, clicks=clicks)
+        return f"{'Double-c' if clicks == 2 else 'C'}licked ({tx}, {ty}) [{button}]"
     pyautogui.click(button=button, clicks=clicks)
     return f"Clicked at current position [{button}]"
 
@@ -425,6 +519,22 @@ def _window_controls(title: str) -> str:
             return f"No named UI controls were found in '{window.window_text()}'."
         return f"Controls in '{window.window_text()}':\n" + "\n".join(f"- {item}" for item in controls)
     except ImportError:
+        if platform.system() == "Windows":
+            try:
+                from actions.ui_accessibility import inspect_window_uia
+                res = inspect_window_uia(title, max_elements=60)
+                if not res.get("ok"):
+                    return f"Could not inspect controls in '{title}': {res.get('error')}"
+                lines = [
+                    f"- {el.get('control_type', 'Control').replace('ControlType.', '')}: '{el.get('name', '')}'"
+                    for el in res.get("elements", [])
+                ]
+                return (
+                    f"Controls in '{res.get('window', title)}':\n" + "\n".join(lines)
+                    if lines else f"No named UI controls found in '{title}'."
+                )
+            except Exception as uia_exc:
+                return f"Windows UI Automation fallback failed: {uia_exc}"
         return "Windows UI Automation requires pywinauto. Run: python -m pip install pywinauto"
     except Exception as e:
         return f"Could not inspect controls in '{title}': {e}"
@@ -478,6 +588,20 @@ def _click_window_control(title: str, control_name: str) -> str:
         selected.click_input()
         return message
     except ImportError:
+        if platform.system() == "Windows":
+            try:
+                from actions.ui_accessibility import click_element_uia
+                res = click_element_uia(title, control_name)
+                if res.get("ok"):
+                    if res.get("method") == "none" and res.get("bounds"):
+                        bx, by, bw, bh = res["bounds"]
+                        if bw > 0 and bh > 0:
+                            _click(bx + bw // 2, by + bh // 2, "left", 1)
+                            return f"Clicked '{res.get('element')}' via UIA bounds center ({bx + bw // 2}, {by + bh // 2})."
+                    return f"Clicked '{res.get('element')}' in '{res.get('window')}' via {res.get('method')}."
+                return f"Could not click '{control_name}' in '{title}': {res.get('error')}"
+            except Exception as uia_exc:
+                return f"Windows UI Automation fallback failed: {uia_exc}"
         return "Windows UI Automation requires pywinauto. Run: python -m pip install pywinauto"
     except Exception as e:
         return f"Could not click '{control_name}' in '{title}': {e}"
@@ -498,21 +622,26 @@ def _screen_find(description: str) -> tuple[int, int] | None:
         return None
 
     try:
-        from google import genai
         from google.genai import types as gtypes
+        import mss
+        import mss.tools
 
         _require_pyautogui()
-        w, h  = pyautogui.size()
-        img   = pyautogui.screenshot()
-        buf   = io.BytesIO()
-        img.save(buf, format="PNG")
-        image_bytes = buf.getvalue()
+        _ensure_dpi_aware()
+
+        with mss.mss() as sct:
+            mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+            mon_left, mon_top = int(mon["left"]), int(mon["top"])
+            mon_w, mon_h = int(mon["width"]), int(mon["height"])
+            shot = sct.grab(mon)
+            image_bytes = mss.tools.to_png(shot.rgb, shot.size)
 
         prompt = (
-            f"This is a screenshot of a {w}×{h} pixel screen. "
-            f"Locate the UI element described as: '{description}'. "
-            f"Reply with ONLY the center coordinates as: x,y "
-            f"If the element is not visible, reply: NOT_FOUND"
+            f"Locate the exact UI element described as: '{description}'. "
+            "Return ONLY a JSON object using normalized 0-1000 coordinates "
+            "(where 0 is top/left edge and 1000 is bottom/right edge): "
+            '{"box_2d": [ymin, xmin, ymax, xmax]} '
+            'If the element is not clearly visible, reply ONLY: NOT_FOUND'
         )
 
         from core import gemini
@@ -524,12 +653,9 @@ def _screen_find(description: str) -> tuple[int, int] | None:
             return None
 
         text = (response.text or "").strip()
-        if "NOT_FOUND" in text.upper():
-            return None
-
-        match = re.search(r"(\d+)\s*,\s*(\d+)", text)
-        if match:
-            return int(match.group(1)), int(match.group(2))
+        coords = _parse_normalized_box_or_point(text, mon_left, mon_top, mon_w, mon_h)
+        print(f"[ComputerControl] screen_find '{description}' raw={text!r} -> {coords} (mon={mon_w}x{mon_h})")
+        return coords
 
     except Exception as e:
         print(f"[ComputerControl] ⚠️ screen_find failed: {e}")
@@ -655,10 +781,30 @@ def computer_control(
             return f"{coords[0]},{coords[1]}" if coords else "NOT_FOUND"
 
         if action == "screen_click":
-            desc   = params.get("description", "")
+            desc = str(params.get("description", "")).strip()
+            if not desc:
+                return "No description provided for screen_click."
+            # 1. Exact semantic Windows UI Automation first for short control labels
+            if platform.system() == "Windows" and len(desc.split()) <= 3:
+                try:
+                    import pygetwindow as gw
+                    from actions.ui_accessibility import click_element_uia
+                    aw = gw.getActiveWindow()
+                    if aw and aw.title:
+                        res = click_element_uia(aw.title, desc)
+                        if res.get("ok"):
+                            if res.get("method") == "none" and res.get("bounds"):
+                                bx, by, bw, bh = res["bounds"]
+                                if bw > 0 and bh > 0:
+                                    _click(bx + bw // 2, by + bh // 2, "left", 1)
+                                    return f"Clicked '{res.get('element')}' accurately via UIA bounds ({bx + bw // 2}, {by + bh // 2})"
+                            return f"Clicked '{res.get('element')}' accurately via UIA {res.get('method')}"
+                except Exception:
+                    pass
+            # 2. Normalized [0..1000] Gemini box_2d visual locator -> exact OS pixel center
             coords = _screen_find(desc)
             if coords:
-                time.sleep(0.2)
+                time.sleep(0.15)
                 _click(x=coords[0], y=coords[1])
                 return f"Clicked '{desc}' at {coords}"
             return f"Element not found on screen: '{desc}'"
@@ -734,7 +880,11 @@ def computer_control(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_control",
-    "description": "Control the desktop and manage application windows. Can list/focus windows, inspect Windows installer/dialog controls, and click named buttons or controls.",
+    "description": (
+        "Control the desktop and manage application windows. IMPORTANT FOR ACCURATE CLICKS: "
+        "always prefer `screen_click` (with `description`) or `click_window_control` (with `title` + `control_name`) "
+        "over `click` with guessed x,y coordinates — screen preview frames are downscaled and raw guessed coordinates miss targets."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {

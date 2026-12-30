@@ -1,0 +1,20 @@
+# Dependencies & builds
+node_modules/
+bridge/dist/
+audio-worker/.venv/
+audio-worker/models/
+audio-worker/__pycache__/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.keystore
+android/*.jks
+
+# Secrets & runtime state
+.env
+data/
+*.pem
+*.key
+*.crt
+*.log

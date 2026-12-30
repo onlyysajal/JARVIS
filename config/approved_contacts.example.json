@@ -1,0 +1,9 @@
+{
+  "_comment": "Copy to config/approved_contacts.json and replace with real approved E.164 numbers.",
+  "owner": {
+    "phone": "+910000000000",
+    "allow_call": true,
+    "allow_sms": true,
+    "notes": "Primary owner contact"
+  }
+}

@@ -114,8 +114,11 @@ SEARCH = "search"  # grounded search — REST only, see below
 LIVE = "live"
 
 _LADDERS = {
-    FAST: (LIVE, "gemini-2.5-flash-lite", "gemini-2.5-flash"),
-    SMART: (LIVE, "gemini-2.5-flash", "gemini-2.5-flash-lite"),
+    # Fast REST models lead for 3-4x lower latency (~0.7s vs ~2.8s Live turn).
+    # When a REST model hits 429/404/504, the cooldown tracker automatically
+    # skips straight to the next rung (falling back seamlessly to LIVE).
+    FAST: ("gemini-2.5-flash-lite", "gemini-2.5-flash", LIVE),
+    SMART: ("gemini-2.5-flash", "gemini-2.5-flash-lite", LIVE),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently
     # returning an answer with no sources behind it.

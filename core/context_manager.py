@@ -10,12 +10,13 @@ from core import gemini
 
 
 class ConversationContext:
-    def __init__(self, max_turn_chars: int = 12_000, summary_chars: int = 2_400):
+    def __init__(self, max_turn_chars: int = 10_000, summary_chars: int = 2_400):
         self.max_turn_chars = max_turn_chars
         self.summary_chars = summary_chars
         self.summary = ""
         self.turns: deque[tuple[str, str]] = deque()
         self._lock = RLock()
+        self._last_summary_len = 0
 
     def add(self, role: str, text: str) -> None:
         text = str(text or "").strip()
@@ -36,10 +37,30 @@ class ConversationContext:
             + (f"Recent turns:\n{recent}" if recent else "")
         )
 
-    def summarize_if_needed(self, threshold_chars: int = 9_000) -> str:
+    @staticmethod
+    def _local_extractive_summary(lines: list[tuple[str, str]], limit: int) -> str:
+        """Zero-latency offline summary fallback when API summarization times out."""
+        picked: list[str] = []
+        keywords = ("file", "path", "error", "fix", "build", "apk", "port", "http", "call", "decid", "prefer", "name", "project", "d:\\", "c:\\")
+        for role, text in lines:
+            one = " ".join(text.split())
+            if not one:
+                continue
+            low = one.lower()
+            if len(one) >= 24 and (any(k in low for k in keywords) or role.lower() == "user"):
+                picked.append(f"- {role.upper()}: {one[:160]}")
+        if not picked:
+            picked = [f"- {r.upper()}: {' '.join(t.split())[:140]}" for r, t in lines[-8:]]
+        out = "\n".join(picked[-14:])
+        return out[:limit]
+
+    def summarize_if_needed(self, threshold_chars: int = 7_500) -> str:
         with self._lock:
-            joined = "\n".join(text for _, text in self.turns)
+            snapshot = list(self.turns)
+            joined = "\n".join(text for _, text in snapshot)
             if len(joined) < threshold_chars:
+                return self.summary
+            if self.summary and abs(len(joined) - self._last_summary_len) < 1_500:
                 return self.summary
             payload = joined[-threshold_chars:]
         prompt = (
@@ -50,12 +71,15 @@ class ConversationContext:
         result = gemini.text(
             prompt,
             tier=gemini.SMART,
-            timeout_ms=20_000,
+            timeout_ms=12_000,
             default="",
         )
+        if not result:
+            result = self._local_extractive_summary(snapshot, self.summary_chars)
         if result:
             with self._lock:
                 self.summary = result[:self.summary_chars]
+                self._last_summary_len = len(joined)
                 while len("\n".join(text for _, text in self.turns)) > self.max_turn_chars // 2:
                     if not self.turns:
                         break

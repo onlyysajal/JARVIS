@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sukuna_bg">#050203</color>
+    <color name="sukuna_surface">#100407</color>
+    <color name="sukuna_panel">#130509</color>
+    <color name="sukuna_crimson">#FF1744</color>
+    <color name="sukuna_crimson_dark">#B90032</color>
+    <color name="sukuna_glow">#FF315C</color>
+    <color name="sukuna_text">#F5E8EC</color>
+    <color name="sukuna_muted">#A58C96</color>
+    <color name="sukuna_green">#00E58A</color>
+    <color name="sukuna_amber">#FFB52E</color>
+</resources>

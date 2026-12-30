@@ -58,3 +58,34 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+runtime/
+screenshot.png
+
+# ── Personal contacts & local chat/lesson databases ───────────────────────────
+config/approved_contacts.json
+memory/*.sqlite3
+memory/*.sqlite3-*
+*.sqlite3
+
+# ── Android / Node / Call-bridge builds, secrets & local config ───────────────
+android/.gradle/
+android/app/build/
+android/local.properties
+tools/call-my-phone-ai/.env
+tools/call-my-phone-ai/bridge/data/
+tools/call-my-phone-ai/bridge/node_modules/
+tools/call-my-phone-ai/bridge/dist/
+tools/call-my-phone-ai/android/.gradle/
+tools/call-my-phone-ai/android/app/build/
+tools/call-my-phone-ai/android/local.properties
+node_modules/
+.gradle/
+local.properties
+
+# ── Large generated binaries, model weights, archives & unused videos ─────────
+*.apk
+*.onnx
+*.zip
+assets/sukuna_opening*.mp4
+assets/sukuna_opening.wav
+jarvish new version/

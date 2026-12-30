@@ -32,6 +32,8 @@ _APP_ALIASES: dict[str, dict[str, str]] = {
     "vlc":                {"Windows": "vlc",                     "Darwin": "VLC",                  "Linux": "vlc"},
     "netflix":            {"Windows": "Netflix",                 "Darwin": "Netflix",              "Linux": "firefox"},
     "vscode":             {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
+    "antigravity":        {"Windows": "Antigravity",             "Darwin": "Antigravity",          "Linux": "antigravity"},
+    "anti gravity":       {"Windows": "Antigravity",             "Darwin": "Antigravity",          "Linux": "antigravity"},
     "visual studio code": {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
     "code":               {"Windows": "code",                    "Darwin": "Visual Studio Code",   "Linux": "code"},
     "terminal":           {"Windows": "wt",                      "Darwin": "Terminal",             "Linux": "x-terminal-emulator"},
@@ -78,6 +80,15 @@ def _normalize(raw: str) -> str:
     return raw  
 
 def _launch_windows(app_name: str) -> bool:
+    # 1. Try cached installed-apps index (Start Menu .lnk + App Paths registry) — instant & zero keystrokes!
+    try:
+        from core.app_registry import launch_from_index
+        res = launch_from_index(app_name)
+        if res.get("ok"):
+            time.sleep(0.8)
+            return True
+    except Exception:
+        pass
 
     if shutil.which(app_name) or shutil.which(app_name.split(".")[0]):
         try:
@@ -258,6 +269,22 @@ def open_app(
     if player:
         player.write_log(f"[open_app] {app_name}")
 
+    # ── Smart recent-window / open-tab check FIRST (never launch duplicates!) ──
+    if _SYSTEM == "Windows":
+        try:
+            from core.app_registry import focus_existing_window
+            for query in (app_name, normalized):
+                foc = focus_existing_window(query)
+                if foc.get("ok") and foc.get("found"):
+                    try:
+                        from core.rl_feedback import RL_ENGINE
+                        RL_ENGINE.record_reward("open_app", "focus_existing", reward=1.0)
+                    except Exception:
+                        pass
+                    return f"Switched to already-open {app_name} window: {foc.get('title')}"
+        except Exception as _foc_err:
+            print(f"[open_app] Focus check skipped: {_foc_err}")
+
     try:
         if launcher(normalized):
             return f"Opened {app_name}."
@@ -276,7 +303,12 @@ def open_app(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "open_app",
-    "description": "Opens any application on the computer. Use this whenever the user asks to open, launch, or start any app, website, or program. Always call this tool — never just say you opened it.",
+    "description": (
+        "Opens or switches to ANY application or open browser tab on the computer. "
+        "AUTOMATICALLY checks if the app/tab is ALREADY OPEN in recent windows and brings it to the front "
+        "first — only launches a fresh copy from installed software if it is not already open. "
+        "Always call this tool when asked to open an app."
+    ),
     "parameters": {
         "type": "OBJECT",
         "properties": {

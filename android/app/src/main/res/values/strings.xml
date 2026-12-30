@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SUKUNA</string>
+    <string name="notif_channel_name">SUKUNA Wake Listener</string>
+    <string name="notif_channel_desc">Keeps SUKUNA listening for \"Wake up SUKUNA\" in the background.</string>
+    <string name="wake_greeting">Kya hukum hai Sajal Sir?</string>
+    <string name="accessibility_service_label">SUKUNA Device Control</string>
+    <string name="accessibility_service_desc">Lets SUKUNA read the screen, click buttons, scroll, and navigate apps on your voice command.</string>
+</resources>

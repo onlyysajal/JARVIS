@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SUKUNA — Live Dev Activity Dashboard</title>
+<style>
+:root{--bg:#050203;--panel:#100407;--panel2:#15060a;--bd:#5a1124;--pri:#ff1744;--glow:#ff315c;--txt:#f5e8ec;--dim:#a58c96;--ok:#00e58a;--warn:#ffb52e;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:radial-gradient(circle at top,#1c060c,#050203 55%);color:var(--txt);font:13px/1.45 "JetBrains Mono",Consolas,monospace;min-height:100vh;padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--panel);border:1px solid var(--pri);box-shadow:0 0 18px rgba(255,23,68,.2);margin-bottom:14px;flex-wrap:wrap;gap:10px}
+.brand{font-size:20px;font-weight:800;letter-spacing:3px;color:var(--pri);text-shadow:0 0 12px rgba(255,23,68,.6)}
+.sub{color:var(--dim);font-size:11px;letter-spacing:1px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{background:#1b060c;color:var(--txt);border:1px solid var(--bd);padding:6px 12px;font:inherit;cursor:pointer;transition:.15s}
+button:hover,select:hover{border-color:var(--pri);box-shadow:0 0 8px rgba(255,23,68,.35)}
+button.danger{border-color:var(--pri);color:#ff6b86}
+.badge{padding:3px 9px;border:1px solid var(--bd);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+.badge.completed,.badge.ok{color:var(--ok);border-color:#00a865}
+.badge.running{color:var(--glow);border-color:var(--pri)}
+.badge.paused,.badge.waiting_approval,.badge.recovering{color:var(--warn);border-color:#b37c17}
+.badge.failed,.badge.stopped{color:#ff5470;border-color:var(--pri)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+section{background:var(--panel);border:1px solid var(--bd);padding:12px;overflow:hidden}
+h2{font-size:12px;letter-spacing:2px;color:var(--glow);text-transform:uppercase;margin-bottom:10px;border-bottom:1px solid #2e0a15;padding-bottom:6px;display:flex;justify-content:space-between}
+.kv{display:grid;grid-template-columns:125px 1fr;gap:4px 8px;font-size:12px}
+.k{color:var(--dim)}
+.list{max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px}
+.row{padding:6px 8px;background:var(--panel2);border-left:2px solid var(--bd);font-size:11.5px;word-break:break-word}
+.row.file{border-left-color:#ff7b95}.row.terminal{border-left-color:var(--warn)}.row.agent{border-left-color:var(--ok)}.row.checkpoint{border-left-color:#b96dff}
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.acard{background:var(--panel2);border:1px solid #350c19;padding:8px;font-size:11px}
+.acard .name{color:var(--txt);font-weight:700;margin-bottom:3px;text-transform:uppercase}
+.wide{grid-column:1/-1}
+.diff-box{background:#090204;border:1px solid #380c1a;padding:8px;max-height:360px;overflow:auto;white-space:pre;font-size:11.5px}
+table.sbs{width:100%;border-collapse:collapse;font-size:11px}
+table.sbs td{padding:2px 6px;border-bottom:1px solid #1e070e;vertical-align:top;white-space:pre-wrap;word-break:break-word;width:46%}
+table.sbs td.ln{width:4%;color:var(--dim);text-align:right;user-select:none}
+tr.add td:nth-child(3),tr.add td:nth-child(4){background:#042416;color:#7dffbe}
+tr.del td:nth-child(1),tr.del td:nth-child(2){background:#2d0710;color:#ff8ea3}
+tr.mod td{background:#231405;color:#ffd487}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 8px var(--ok)}
+.dot.off{background:var(--pri);box-shadow:0 0 8px var(--pri)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">SUKUNA // LIVE ACTIVITY</div>
+    <div class="sub"><span id="wsDot" class="dot off"></span><span id="wsLabel">Connecting WebSocket...</span></div>
+  </div>
+  <div class="controls">
+    <select id="modeSel" onchange="setMode(this.value)">
+      <option value="supervised">Supervised</option>
+      <option value="balanced" selected>Balanced</option>
+      <option value="autonomous">Autonomous</option>
+    </select>
+    <button onclick="api('/api/agents/pause')">Pause</button>
+    <button onclick="api('/api/agents/resume')">Resume</button>
+    <button class="danger" onclick="api('/api/agents/stop')">Stop All</button>
+  </div>
+</header>
+
+<div class="grid">
+  <section>
+    <h2>A. Current Activity <span id="curStatus" class="badge idle">idle</span></h2>
+    <div class="kv">
+      <div class="k">Active IDE</div><div id="curIde">—</div>
+      <div class="k">Project</div><div id="curProj">—</div>
+      <div class="k">Task</div><div id="curTask">—</div>
+      <div class="k">Operation</div><div id="curOp">—</div>
+      <div class="k">Phase</div><div id="curPhase">—</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>E. System &amp; IDE Status <span id="memBadge" class="badge ok">RAM</span></h2>
+    <div class="kv">
+      <div class="k">CPU / RAM</div><div id="sysRes">—</div>
+      <div class="k">Antigravity</div><div id="ideAgy">—</div>
+      <div class="k">VS Code</div><div id="ideCode">—</div>
+      <div class="k">Managed Servers</div><div id="srvCount">0</div>
+      <div class="k">Active Locks</div><div id="lockInfo">none</div>
+    </div>
+  </section>
+
+  <section class="wide">
+    <h2>D. Multi-Agent Orchestrator (8 Roles) <span id="orchMode" class="badge">balanced</span></h2>
+    <div id="agentGrid" class="agents"></div>
+  </section>
+
+  <section>
+    <h2>B. File Activity</h2>
+    <div id="fileList" class="list"></div>
+  </section>
+
+  <section>
+    <h2>C. Terminal &amp; Build Activity</h2>
+    <div id="termList" class="list"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Code Change Review, Diff Viewer &amp; Checkpoints
+      <span>
+        <button onclick="diffMode='sbs';renderDiff()">Side-by-Side</button>
+        <button onclick="diffMode='inline';renderDiff()">Inline</button>
+      </span>
+    </h2>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px">
+        <div id="cpList" class="list"></div>
+      </div>
+      <div style="flex:2;min-width:340px">
+        <div id="diffTitle" class="sub" style="margin-bottom:6px">Select a checkpoint to inspect code diffs.</div>
+        <div id="diffBox" class="diff-box"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+let diffMode = 'sbs';
+let lastDiff = null;
+
+async function api(url, body){
+  const opts = {method:'POST', headers:{'Content-Type':'application/json'}};
+  if(body) opts.body = JSON.stringify(body);
+  const r = await fetch(url, opts);
+  const d = await r.json();
+  if(!r.ok) alert(d.detail || d.error || 'Request failed');
+  return d;
+}
+function setMode(m){ api('/api/agents/mode', {mode:m}); }
+
+function esc(s){ return String(s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function renderState(data){
+  const cur = data.bus.current || {};
+  document.getElementById('curIde').textContent = cur.active_ide || 'none';
+  document.getElementById('curProj').textContent = cur.active_project || '—';
+  document.getElementById('curTask').textContent = cur.current_task || 'Idle';
+  document.getElementById('curOp').textContent = cur.current_operation || '—';
+  document.getElementById('curPhase').textContent = cur.phase || 'idle';
+  const sb = document.getElementById('curStatus');
+  sb.textContent = cur.status || 'idle';
+  sb.className = 'badge ' + (cur.status || 'idle');
+
+  const sys = data.system || {};
+  document.getElementById('sysRes').textContent = `${sys.cpu_percent ?? 0}% CPU | ${sys.ram_available_gb ?? '?'} / ${sys.ram_total_gb ?? '?'} GB free (${sys.ram_used_percent ?? '?'}% used)`;
+  const mb = document.getElementById('memBadge');
+  mb.textContent = sys.low_memory_mode ? 'LOW RAM' : 'OK';
+  mb.className = 'badge ' + (sys.low_memory_mode ? 'paused' : 'ok');
+
+  const agy = data.ides?.antigravity || {};
+  const vsc = data.ides?.vscode || {};
+  document.getElementById('ideAgy').textContent = `${agy.installed?'installed':'missing'} | ${agy.running?'RUNNING ('+agy.processes_count+' procs)':'stopped'}`;
+  document.getElementById('ideCode').textContent = `${vsc.installed?'installed':'missing'} | ${vsc.running?'RUNNING ('+vsc.processes_count+' procs)':'stopped'}`;
+  const srvs = data.servers || [];
+  document.getElementById('srvCount').textContent = srvs.length ? srvs.map(s=>`${s.label} (${s.running?'PID '+s.pid:'exit '+s.exit_code})`).join(', ') : '0 running';
+
+  const orch = data.orchestrator || {};
+  document.getElementById('orchMode').textContent = orch.mode || 'balanced';
+  document.getElementById('modeSel').value = orch.mode || 'balanced';
+  const locks = Object.entries(orch.active_file_locks || {});
+  document.getElementById('lockInfo').textContent = locks.length ? locks.map(([f,t])=>`${f.split('/').pop()}→${t}`).join(', ') : 'none';
+
+  document.getElementById('agentGrid').innerHTML = (orch.agents || []).map(a =>
+    `<div class="acard"><div class="name">${esc(a.role.replace(/_/g,' '))}</div>`+
+    `<div><span class="badge ${esc(a.status)}">${esc(a.status)}</span></div>`+
+    `<div class="sub" style="margin-top:4px">${esc(a.current_task || 'standby')}</div>`+
+    `<div class="sub">ok:${a.completed} fail:${a.failed}</div></div>`
+  ).join('');
+
+  const files = (data.bus.file_activity || []).slice().reverse();
+  document.getElementById('fileList').innerHTML = files.length ? files.map(e =>
+    `<div class="row file"><b>${esc(e.action)}</b> — ${esc(e.target)} <span class="sub">[${esc(e.actor)} · ${esc(e.status)}]</span></div>`
+  ).join('') : '<div class="sub">No file events yet.</div>';
+
+  const terms = (data.bus.terminal_activity || []).slice().reverse();
+  document.getElementById('termList').innerHTML = terms.length ? terms.map(e =>
+    `<div class="row terminal"><b>${esc(e.action)}</b> — ${esc(e.target)} <span class="sub">[${esc(e.status)} ${e.detail?.exit_code!=null?'exit='+e.detail.exit_code:''}]</span></div>`
+  ).join('') : '<div class="sub">No terminal events yet.</div>';
+
+  const cps = data.checkpoints || [];
+  document.getElementById('cpList').innerHTML = cps.length ? cps.map(c =>
+    `<div class="row checkpoint"><b>${esc(c.task_name)}</b> <span class="sub">${esc(c.checkpoint_id)}</span><br>`+
+    `<span class="sub">${c.files.length} file(s) · ${esc(c.verification)}</span> `+
+    `<button onclick="loadDiff('${esc(c.checkpoint_id)}')">Diff</button> `+
+    `<button class="danger" onclick="restoreCp('${esc(c.checkpoint_id)}')">Restore</button></div>`
+  ).join('') : '<div class="sub">No checkpoints yet.</div>';
+}
+
+async function loadDiff(cid){
+  const r = await fetch(`/api/checkpoints/${encodeURIComponent(cid)}/diff`);
+  lastDiff = await r.json();
+  renderDiff();
+}
+function renderDiff(){
+  const box = document.getElementById('diffBox');
+  if(!lastDiff || !lastDiff.ok){ box.textContent = ''; return; }
+  document.getElementById('diffTitle').textContent = `${lastDiff.checkpoint_id} — ${lastDiff.task_name} (${lastDiff.files.length} file(s))`;
+  if(diffMode === 'inline'){
+    box.innerHTML = lastDiff.files.map(f =>
+      `<div style="margin-bottom:10px"><b>${esc(f.rel)}</b> (+${f.added} / -${f.removed})\n${esc(f.unified || '(no changes)')}</div>`
+    ).join('');
+  } else {
+    box.innerHTML = lastDiff.files.map(f => {
+      const rows = (f.side_by_side || []).map(r =>
+        `<tr class="${r.kind}"><td class="ln">${r.old_no??''}</td><td>${esc(r.old)}</td><td class="ln">${r.new_no??''}</td><td>${esc(r.new)}</td></tr>`
+      ).join('');
+      return `<div style="margin-bottom:10px"><b>${esc(f.rel)}</b> (+${f.added} / -${f.removed})<table class="sbs">${rows}</table></div>`;
+    }).join('');
+  }
+}
+async function restoreCp(cid){
+  if(!confirm(`Restore checkpoint ${cid}? Newer external edits are protected unless forced.`)) return;
+  const r = await api(`/api/checkpoints/${encodeURIComponent(cid)}/restore`, {force:false});
+  alert(`Restored: ${(r.restored||[]).join(', ') || 'none'}\nConflicts: ${(r.conflicts||[]).join(', ') || 'none'}`);
+  if(lastDiff && lastDiff.checkpoint_id===cid) loadDiff(cid);
+}
+
+function connect(){
+  const ws = new WebSocket(`ws://${location.host}/ws/activity`);
+  ws.onopen = ()=>{ document.getElementById('wsDot').className='dot'; document.getElementById('wsLabel').textContent='WebSocket LIVE — streaming real events'; };
+  ws.onmessage = (ev)=>{
+    const m = JSON.parse(ev.data);
+    if(m.type==='snapshot' || m.type==='heartbeat') renderState(m.data);
+    else if(m.type==='event') fetch('/api/state').then(r=>r.json()).then(renderState);
+  };
+  ws.onclose = ()=>{ document.getElementById('wsDot').className='dot off'; document.getElementById('wsLabel').textContent='Disconnected — retrying...'; setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

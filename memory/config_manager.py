@@ -52,8 +52,8 @@ def is_configured() -> bool:
 
 
 def get_assistant_name() -> str:
-    """Return the configured assistant name, or 'JARVIS' if not set."""
-    return load_api_keys().get("assistant_name", "JARVIS") or "JARVIS"
+    """Return the configured assistant name, or 'SUKUNA' if not set."""
+    return load_api_keys().get("assistant_name", "SUKUNA") or "SUKUNA"
 
 
 def get_user_name() -> str:
@@ -78,8 +78,8 @@ def save_assistant_config(assistant_name: str, user_name: str) -> None:
 # ── Assistant voice ──────────────────────────────────────────────────────────
 # Gemini Live prebuilt voices. Names are proper nouns — identical in every
 # language, so this list is safe to show verbatim in any locale.
-AVAILABLE_VOICES = ["Charon", "Puck", "Kore", "Fenrir", "Aoede"]
-DEFAULT_VOICE    = "Charon"
+AVAILABLE_VOICES = ["Algenib", "Charon", "Fenrir", "Puck", "Kore", "Aoede"]
+DEFAULT_VOICE    = "Algenib"
 
 
 def get_voice() -> str:
@@ -119,6 +119,39 @@ def save_wake_word_enabled(enabled: bool) -> None:
             data = {}
     data["wake_word_enabled"] = bool(enabled)
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+
+def get_wake_phrase() -> str:
+    """Return the configured background wake phrase."""
+    val = str(load_api_keys().get("wake_phrase", "sukuna wake up") or "").strip()
+    return val or "sukuna wake up"
+
+
+def get_wake_threshold() -> float:
+    """Return wake-word detection confidence threshold in [0.1, 0.99]."""
+    try:
+        v = float(load_api_keys().get("wake_threshold", 0.42))
+        return max(0.1, min(0.99, v))
+    except Exception:
+        return 0.42
+
+
+def get_minimize_to_tray() -> bool:
+    """Whether closing the main window hides to system tray (keeps service alive)."""
+    return bool(load_api_keys().get("minimize_to_tray", True))
+
+
+def save_minimize_to_tray(enabled: bool) -> None:
+    _save_flag("minimize_to_tray", bool(enabled))
+
+
+def get_coding_mode_enabled() -> bool:
+    """Whether structured coding mode & runtime instructions are enabled."""
+    return bool(load_api_keys().get("coding_mode_enabled", True))
+
+
+def save_coding_mode_enabled(enabled: bool) -> None:
+    _save_flag("coding_mode_enabled", bool(enabled))
 
 
 def get_push_to_talk_enabled() -> bool:

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Sukuna" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/sukuna_bg</item>
+        <item name="android:statusBarColor">@color/sukuna_bg</item>
+        <item name="android:navigationBarColor">@color/sukuna_bg</item>
+        <item name="colorPrimary">@color/sukuna_crimson</item>
+        <item name="colorAccent">@color/sukuna_glow</item>
+        <item name="android:textColorPrimary">@color/sukuna_text</item>
+    </style>
+</resources>
